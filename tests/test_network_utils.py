@@ -12,28 +12,30 @@ FINGERPRINT = "A" * 64
 
 
 class DirectUrlOpenTests(unittest.TestCase):
-    def test_expired_certificate_retries_with_pinned_opener(self) -> None:
-        expired = ssl.SSLCertVerificationError(1, "certificate has expired")
-        direct_opener = Mock()
-        direct_opener.open.side_effect = urllib.error.URLError(expired)
-        pinned_opener = Mock()
-        response = object()
-        pinned_opener.open.return_value = response
+    def test_certificate_verification_errors_retry_with_pinned_opener(self) -> None:
+        for message in ("certificate has expired", "self-signed certificate"):
+            with self.subTest(message=message):
+                verification_error = ssl.SSLCertVerificationError(1, message)
+                direct_opener = Mock()
+                direct_opener.open.side_effect = urllib.error.URLError(verification_error)
+                pinned_opener = Mock()
+                response = object()
+                pinned_opener.open.return_value = response
 
-        with (
-            patch.object(network_utils, "_DIRECT_OPENER", direct_opener),
-            patch.object(network_utils, "_build_routed_opener", return_value=pinned_opener) as build,
-        ):
-            result = network_utils.direct_urlopen(
-                "https://attendance.example/api",
-                expired_certificate_pins={"attendance.example": FINGERPRINT},
-            )
+                with (
+                    patch.object(network_utils, "_DIRECT_OPENER", direct_opener),
+                    patch.object(network_utils, "_build_routed_opener", return_value=pinned_opener) as build,
+                ):
+                    result = network_utils.direct_urlopen(
+                        "https://attendance.example/api",
+                        fallback_certificate_pins={"attendance.example": FINGERPRINT},
+                    )
 
-        self.assertIs(response, result)
-        build.assert_called_once_with((), (("attendance.example", FINGERPRINT),))
+                self.assertIs(response, result)
+                build.assert_called_once_with((), (("attendance.example", FINGERPRINT),))
 
     def test_other_tls_failures_are_not_bypassed(self) -> None:
-        mismatch = ssl.SSLCertVerificationError(1, "hostname mismatch")
+        mismatch = ssl.SSLError(1, "wrong version number")
         direct_opener = Mock()
         direct_opener.open.side_effect = urllib.error.URLError(mismatch)
 
@@ -44,7 +46,7 @@ class DirectUrlOpenTests(unittest.TestCase):
             with self.assertRaises(urllib.error.URLError):
                 network_utils.direct_urlopen(
                     "https://attendance.example/api",
-                    expired_certificate_pins={"attendance.example": FINGERPRINT},
+                    fallback_certificate_pins={"attendance.example": FINGERPRINT},
                 )
 
         build.assert_not_called()
@@ -55,7 +57,7 @@ class DirectUrlOpenTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 network_utils.direct_urlopen(
                     "https://attendance.example/api",
-                    expired_certificate_pins={"attendance.example": "invalid"},
+                    fallback_certificate_pins={"attendance.example": "invalid"},
                 )
         direct_opener.open.assert_not_called()
 

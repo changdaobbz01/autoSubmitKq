@@ -113,7 +113,7 @@ def _normalize_certificate_pins(pins: dict[str, str] | None) -> tuple[tuple[str,
     return tuple(sorted(normalized))
 
 
-def _is_expired_certificate_error(exception: BaseException) -> bool:
+def _is_certificate_verification_error(exception: BaseException) -> bool:
     pending: list[BaseException] = [exception]
     seen: set[int] = set()
     while pending:
@@ -122,10 +122,7 @@ def _is_expired_certificate_error(exception: BaseException) -> bool:
             continue
         seen.add(id(current))
         if isinstance(current, ssl.SSLCertVerificationError):
-            verify_code = getattr(current, "verify_code", None)
-            verify_message = str(getattr(current, "verify_message", "") or current).lower()
-            if verify_code == 10 or "certificate has expired" in verify_message:
-                return True
+            return True
         for related in (
             getattr(current, "reason", None),
             current.__cause__,
@@ -141,7 +138,7 @@ def direct_urlopen(
     timeout: float | None = None,
     *,
     host_overrides: dict[str, str] | None = None,
-    expired_certificate_pins: dict[str, str] | None = None,
+    fallback_certificate_pins: dict[str, str] | None = None,
 ) -> Any:
     normalized = tuple(
         sorted(
@@ -150,12 +147,12 @@ def direct_urlopen(
             if str(host).strip() and str(target).strip()
         )
     )
-    normalized_pins = _normalize_certificate_pins(expired_certificate_pins)
+    normalized_pins = _normalize_certificate_pins(fallback_certificate_pins)
     opener = _build_routed_opener(normalized) if normalized else _DIRECT_OPENER
     try:
         return opener.open(request, timeout=timeout)
     except urllib.error.URLError as exception:
-        if not normalized_pins or not _is_expired_certificate_error(exception):
+        if not normalized_pins or not _is_certificate_verification_error(exception):
             raise
 
     # The fallback still authenticates the exact known certificate by SHA-256.
