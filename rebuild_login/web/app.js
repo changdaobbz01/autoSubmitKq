@@ -1046,6 +1046,16 @@ function startPortalSmsTimer() {
   }
 }
 
+function buildClockLocationResultLine(location, userAccount) {
+  if (location?.offsetMeters == null) return "";
+  const original = `${location.originalLongitude}, ${location.originalLatitude}`;
+  const queried = `${location.longitude}, ${location.latitude}`;
+  const range = location.inRange ? "位于考勤范围内" : "未匹配考勤范围";
+  return line(
+    `<strong>${escapeHtml(userAccount || "坐标偏移")} / ${escapeHtml(location.offsetMeters)} 米</strong><br /><span>原坐标 ${escapeHtml(original)}</span><br /><span>查询坐标 ${escapeHtml(queried)} / ${range}</span>`,
+  );
+}
+
 function buildFlowResultLines(status) {
   const run = status?.lastRun;
   if (!run) return [line("暂未拿到本次流程调测结果。", "detail-line-danger")];
@@ -1064,6 +1074,10 @@ function buildFlowResultLines(status) {
   if (run.notification) {
     rows.push(line(`<strong>企业微信</strong><br /><span>${escapeHtml(getNotifyStatusText(run.notification))}</span>`, getNotifyTone(run.notification)));
   }
+  for (const account of details.accounts || []) {
+    const locationLine = buildClockLocationResultLine(account.details?.location, account.userAccount);
+    if (locationLine) rows.push(locationLine);
+  }
   return rows;
 }
 
@@ -1077,6 +1091,8 @@ function buildSubmitResultLines(result) {
       result.productionWritePerformed ? "detail-line-success" : "detail-line-danger",
     ),
   );
+  const locationLine = buildClockLocationResultLine(result.result?.location, result.userAccount);
+  if (locationLine) rows.push(locationLine);
   if (result.photo) rows.push(line(`<strong>照片状态</strong><br /><span>${escapeHtml(result.photo.statusText || "-")}</span>`));
   if (result.notification) {
     rows.push(line(`<strong>企业微信</strong><br /><span>${escapeHtml(getNotifyStatusText(result.notification))}</span>`, getNotifyTone(result.notification)));

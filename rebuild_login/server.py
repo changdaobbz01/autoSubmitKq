@@ -47,7 +47,7 @@ DEFAULT_POLLING_SLOTS = [
         "key": "slot-1",
         "name": "打卡时点 1",
         "hour": 8,
-        "minute": 0,
+        "minute": 10,
     },
     {
         "key": "slot-2",
@@ -58,7 +58,7 @@ DEFAULT_POLLING_SLOTS = [
 ]
 DEFAULT_POLLING_EXECUTION_MODE = "dry-run"
 POLLING_EXECUTION_MODE_VALUES = {DEFAULT_POLLING_EXECUTION_MODE, "submit"}
-DEFAULT_RANDOM_DELAY_ENABLED = False
+DEFAULT_RANDOM_DELAY_ENABLED = True
 RANDOM_DELAY_MIN_MINUTES = 1
 RANDOM_DELAY_MAX_MINUTES = 5
 LEGACY_POLLING_SLOT_LABELS = {
@@ -545,16 +545,21 @@ def shrink_clock_check_payload(result: dict[str, Any]) -> dict[str, Any]:
     face_content = result.get("faceModel", {}).get("response", {}).get("retContent")
     face_image_path = face_content.get("imagePath") if isinstance(face_content, dict) else ""
     configured_photo = result.get("configuredPhoto") if isinstance(result.get("configuredPhoto"), dict) else {}
+    location = result.get("location", {})
     return {
         "mode": result.get("mode"),
+        "productionWritePerformed": bool(result.get("productionWritePerformed")),
         "h5Gate": result.get("h5Gate"),
         "location": {
-            "longitude": result.get("location", {}).get("longitude"),
-            "latitude": result.get("location", {}).get("latitude"),
-            "configuredAddress": result.get("location", {}).get("configuredAddress"),
-            "rangeAddress": result.get("location", {}).get("rangeAddress"),
-            "submitAddress": result.get("location", {}).get("submitAddress"),
-            "inRange": result.get("location", {}).get("inRange"),
+            "longitude": location.get("longitude"),
+            "latitude": location.get("latitude"),
+            "originalLongitude": location.get("originalLongitude"),
+            "originalLatitude": location.get("originalLatitude"),
+            "offsetMeters": location.get("offsetMeters"),
+            "configuredAddress": location.get("configuredAddress"),
+            "rangeAddress": location.get("rangeAddress"),
+            "submitAddress": location.get("submitAddress"),
+            "inRange": location.get("inRange"),
         },
         "faceModel": {
             "configured": result.get("faceModel", {}).get("configured"),
@@ -1265,6 +1270,7 @@ class ClockDryRunScheduler:
                         address=clock_location["expectedAddress"],
                         image=image_path,
                         submit=submit_mode,
+                        randomize_location=True,
                     )
                     result["configuredPhoto"] = photo_state
                     result["configuredLocation"] = clock_location
@@ -2105,6 +2111,7 @@ class RebuildLoginHandler(SimpleHTTPRequestHandler):
                 address=clock_location["expectedAddress"],
                 image=image_path,
                 submit=True,
+                randomize_location=True,
             )
             result["configuredPhoto"] = photo_state
             result["configuredLocation"] = clock_location

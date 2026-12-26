@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import random
 import sys
 from datetime import date
 from pathlib import Path
@@ -11,6 +13,9 @@ from attendance_auth_client import ApiError, AttendanceAuthClient, AuthError
 
 DEFAULT_LONGITUDE = ""
 DEFAULT_LATITUDE = ""
+CLOCK_LOCATION_RADIUS_METERS = 50.0
+# Rounded up from the maximum WGS84 radius of curvature to bound the offset.
+EARTH_RADIUS_METERS = 6_400_000.0
 
 
 def _print_json(payload: Any) -> None:
@@ -33,6 +38,27 @@ def _require_cached_session(client: AttendanceAuthClient) -> str:
     return session.token
 
 
+def _random_clock_location(longitude: str, latitude: str) -> tuple[str, str, float]:
+    try:
+        lon, lat = float(longitude), float(latitude)
+    except ValueError as exc:
+        raise ValueError("打卡经纬度无效，请检查 XLSX 配置。") from exc
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+        raise ValueError("打卡经纬度无效，请检查 XLSX 配置。")
+
+    bearing = random.random() * math.tau
+    distance = CLOCK_LOCATION_RADIUS_METERS * math.sqrt(random.random())
+    arc = distance / EARTH_RADIUS_METERS
+    lat_rad = math.radians(lat)
+    north = math.sin(arc) * math.cos(bearing)
+    east = math.sin(arc) * math.sin(bearing)
+    x = math.cos(lat_rad) * math.cos(arc) - math.sin(lat_rad) * north
+    z = math.sin(lat_rad) * math.cos(arc) + math.cos(lat_rad) * north
+    offset_lat = math.degrees(math.atan2(z, math.hypot(x, east)))
+    offset_lon = (lon + math.degrees(math.atan2(east, x)) + 180) % 360 - 180
+    return f"{offset_lon:.12f}", f"{offset_lat:.12f}", round(distance, 2)
+
+
 def run_normal_clock_check(
     client: AttendanceAuthClient,
     *,
@@ -43,14 +69,25 @@ def run_normal_clock_check(
     image: Optional[Path] = None,
     submit: bool = False,
     no_address: bool = False,
+    randomize_location: bool = False,
 ) -> dict[str, Any]:
-    token = _require_cached_session(client)
     today = today or date.today().isoformat()
     longitude = str(longitude or "").strip()
     latitude = str(latitude or "").strip()
     if not longitude or not latitude:
         raise ValueError("未配置打卡经纬度，请先通过 xlsx 导入纬度和经度。")
 
+    offset_details = {}
+    if randomize_location:
+        original_longitude, original_latitude = longitude, latitude
+        longitude, latitude, offset_meters = _random_clock_location(longitude, latitude)
+        offset_details = {
+            "originalLongitude": original_longitude,
+            "originalLatitude": original_latitude,
+            "offsetMeters": offset_meters,
+        }
+
+    token = _require_cached_session(client)
     model_payload = client.call_api(
         path="/attendanceImage/searchModel",
         method="POST",
@@ -81,6 +118,7 @@ def run_normal_clock_check(
         "location": {
             "longitude": longitude,
             "latitude": latitude,
+            **offset_details,
             "configuredAddress": configured_address,
             "rangeAddress": range_address,
             "submitAddress": submit_address,
